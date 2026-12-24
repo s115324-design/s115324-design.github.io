@@ -8,3 +8,313 @@
         <h1>我的標題</h1>
     </body>
 </html>
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小貓過斷橋</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #e0f7fa;
+            font-family: "Microsoft JhengHei", sans-serif;
+            user-select: none; /* 防止長按時選取到文字 */
+        }
+        canvas {
+            border: 4px solid #00838f;
+            border-radius: 12px;
+            background: linear-gradient(to bottom, #81d4fa 0%, #e1f5fe 75%, #0288d1 75%, #01579b 100%);
+            box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+            cursor: pointer;
+        }
+        .instructions {
+            margin-top: 15px;
+            color: #006064;
+            font-size: 18px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+    <div class="instructions">長按滑鼠左鍵蓄力，放開讓貓咪跳過斷橋！</div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // 遊戲狀態與變數
+        let score = 0;
+        let isCharging = false;
+        let chargePower = 0;
+        const maxPower = 20;
+        let gameOver = false;
+        let cameraX = 0;
+
+        // 物理參數
+        const gravity = 0.6;
+
+        // 貓咪設定
+        let cat = {
+            x: 100,
+            y: 250,
+            width: 40,
+            height: 40,
+            vx: 0,
+            vy: 0,
+            isJumping: false
+        };
+
+        // 斷橋（平台）陣列
+        let bridges = [];
+
+        // 初始化遊戲
+        function initGame() {
+            score = 0;
+            gameOver = false;
+            isCharging = false;
+            chargePower = 0;
+            cameraX = 0;
+
+            // 初始第一座橋
+            bridges = [
+                { x: 50, y: 300, width: 140, height: 150 }
+            ];
+
+            // 產生後面的幾座斷橋
+            for (let i = 0; i < 5; i++) {
+                generateNextBridge();
+            }
+
+            // 貓咪站在第一座橋上
+            cat.x = 100;
+            cat.y = 300 - cat.height;
+            cat.vx = 0;
+            cat.vy = 0;
+            cat.isJumping = false;
+        }
+
+        // 隨機產生下一座斷橋
+        function generateNextBridge() {
+            let lastBridge = bridges[bridges.length - 1];
+            let gap = Math.floor(Math.random() * 140) + 60; // 斷橋之間的距離 (60 ~ 200)
+            let width = Math.floor(Math.random() * 70) + 70; // 橋的寬度 (70 ~ 140)
+            bridges.push({
+                x: lastBridge.x + lastBridge.width + gap,
+                y: 300,
+                width: width,
+                height: 150
+            });
+        }
+
+        // 滑鼠與觸控事件監聽
+        function startCharge(e) {
+            e.preventDefault();
+            if (gameOver) {
+                initGame();
+                return;
+            }
+            if (!cat.isJumping) {
+                isCharging = true;
+            }
+        }
+
+        function releaseJump(e) {
+            e.preventDefault();
+            if (isCharging && !cat.isJumping && !gameOver) {
+                isCharging = false;
+                cat.isJumping = true;
+                // 根據蓄力決定往前和往上的速度
+                cat.vx = chargePower * 0.65 + 2; 
+                cat.vy = -(chargePower * 0.75 + 5);
+                chargePower = 0;
+            }
+        }
+
+        canvas.addEventListener("mousedown", startCharge);
+        window.addEventListener("mouseup", releaseJump);
+        canvas.addEventListener("touchstart", startCharge);
+        window.addEventListener("touchend", releaseJump);
+
+        // 更新遊戲邏輯
+        function update() {
+            if (gameOver) return;
+
+            // 蓄力中
+            if (isCharging) {
+                chargePower += 0.35;
+                if (chargePower > maxPower) {
+                    chargePower = maxPower; // 達到最大蓄力上限
+                }
+            }
+
+            // 跳躍中的物理運算
+            if (cat.isJumping) {
+                cat.x += cat.vx;
+                cat.y += cat.vy;
+                cat.vy += gravity; // 重力往下拉
+
+                // 檢查是否降落在任何一座橋上
+                if (cat.vy > 0) { // 正在往下掉的時候才判定著陸
+                    for (let b of bridges) {
+                        // 判斷貓咪的腳是否在橋的範圍內
+                        if (cat.x + cat.width * 0.7 > b.x && 
+                            cat.x + cat.width * 0.3 < b.x + b.width &&
+                            cat.y + cat.height >= b.y && 
+                            cat.y + cat.height <= b.y + 20) {
+                            
+                            // 成功著陸！
+                            cat.y = b.y - cat.height;
+                            cat.vx = 0;
+                            cat.vy = 0;
+                            cat.isJumping = false;
+
+                            // 計算分數（如果跳到新的一座橋）
+                            let currentBridgeIndex = bridges.indexOf(b);
+                            if (currentBridgeIndex > score) {
+                                score = currentBridgeIndex;
+                                generateNextBridge(); // 預先產生後面的橋
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                // 掉進水裡（超過畫面底部）
+                if (cat.y > canvas.height) {
+                    gameOver = true;
+                }
+            }
+
+            // 攝影機平滑跟隨貓咪
+            let targetCameraX = cat.x - 120;
+            cameraX += (targetCameraX - cameraX) * 0.1;
+        }
+
+        // 繪製可愛貓咪
+        function drawCat(x, y, width, height, squash) {
+            ctx.save();
+            // 蓄力時貓咪會稍微壓扁
+            let drawHeight = height - squash;
+            let drawY = y + squash;
+
+            // 身體（橘貓色）
+            ctx.fillStyle = "#ff9800";
+            ctx.beginPath();
+            ctx.roundRect(x, drawY, width, drawHeight, 10);
+            ctx.fill();
+
+            // 貓耳朵
+            ctx.beginPath();
+            ctx.moveTo(x + 5, drawY + 5);
+            ctx.lineTo(x + 10, drawY - 10);
+            ctx.lineTo(x + 18, drawY + 2);
+            ctx.moveTo(x + width - 5, drawY + 5);
+            ctx.lineTo(x + width - 10, drawY - 10);
+            ctx.lineTo(x + width - 18, drawY + 2);
+            ctx.fill();
+
+            // 眼睛
+            ctx.fillStyle = "#212121";
+            ctx.beginPath();
+            ctx.arc(x + width - 12, drawY + 14, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 腮紅
+            ctx.fillStyle = "#ff5252";
+            ctx.beginPath();
+            ctx.arc(x + width - 8, drawY + 20, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 尾巴
+            ctx.strokeStyle = "#e65100";
+            ctx.lineWidth = 5;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(x, drawY + drawHeight - 10);
+            ctx.quadraticCurveTo(x - 15, drawY + drawHeight - 25, x - 10, drawY + drawHeight - 35);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // 繪製畫面
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(-cameraX, 0); // 移動攝影機視角
+
+            // 繪製每一座斷橋
+            for (let b of bridges) {
+                // 橋面木板
+                ctx.fillStyle = "#795548";
+                ctx.fillRect(b.x, b.y, b.width, 20);
+                // 橋柱
+                ctx.fillStyle = "#4e342e";
+                ctx.fillRect(b.x + 10, b.y + 20, 20, b.height);
+                ctx.fillRect(b.x + b.width - 30, b.y + 20, 20, b.height);
+            }
+
+            // 繪製蓄力條（在貓咪頭上）
+            if (isCharging) {
+                let barWidth = 50;
+                let barHeight = 8;
+                let fillWidth = (chargePower / maxPower) * barWidth;
+
+                ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+                ctx.fillRect(cat.x - 5, cat.y - 25, barWidth, barHeight);
+
+                // 顏色從綠變紅
+                ctx.fillStyle = chargePower > maxPower * 0.75 ? "#ff1744" : "#00e676";
+                ctx.fillRect(cat.x - 5, cat.y - 25, fillWidth, barHeight);
+            }
+
+            // 繪製貓咪（傳入蓄力壓扁程度）
+            let squashAmount = isCharging ? (chargePower / maxPower) * 12 : 0;
+            drawCat(cat.x, cat.y, cat.width, cat.height, squashAmount);
+
+            ctx.restore();
+
+            // 繪製左上角分數
+            ctx.fillStyle = "#004d40";
+            ctx.font = "bold 28px Microsoft JhengHei";
+            ctx.fillText("過橋數: " + score, 25, 45);
+
+            // 遊戲結束畫面
+            if (gameOver) {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 48px Microsoft JhengHei";
+                ctx.textAlign = "center";
+                ctx.fillText("掉進河裡啦！", canvas.width / 2, canvas.height / 2 - 20);
+
+                ctx.font = "24px Microsoft JhengHei";
+                ctx.fillText("點擊畫面重新挑戰", canvas.width / 2, canvas.height / 2 + 30);
+                ctx.textAlign = "left";
+            }
+        }
+
+        // 遊戲主迴圈
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 啟動遊戲
+        initGame();
+        gameLoop();
+    </script>
+</body>
+</html>
